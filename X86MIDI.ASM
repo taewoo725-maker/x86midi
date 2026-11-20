@@ -21,6 +21,7 @@ EXBRSA  equ     0FAF8h          ; 서브롬 슬롯 번호
 start:  ld      (sp0),sp
         call    cmd_parse
         call    abort_register  ; 강제로 끝날 때 훅을 풀도록 DOS 에 알려 둔다
+        call    key_layout_detect       ; 일본식 / 국제 키보드 구분 ([ ] 키 자리가 다르다)
         call    marks_clear
         call    midi_init_if_needed
         call    vdp_init7       ; 화면 틀을 먼저 그려 둔다: 큰 곡은 훑는 데 오래 걸려도 빈 화면이 아니다

@@ -5,7 +5,7 @@
 ;    SPACE 재생/일시정지   RET 정지   ESC 끝내기
 ;    UP / DOWN 채널 고르기   M 소거   S 단독   P 모든 소리 끄기
 ;    LEFT / RIGHT 5초 뒤로/앞으로 (SHIFT 와 함께 30초)
-;    - / =  템포 -5% / +5%      [ / ]  키 -1 / +1 반음      , / .  볼륨 -5% / +5%
+;    - / =  템포 -5% / +5%  (일본식은 ^ 키가 + )     [ / ]  키 -1 / +1 반음     , / .  볼륨 -5% / +5%
 ;    A  A-B 반복 지정/해제     R  곡 반복     H  도움말 팝업
 ; ============================================================
 SEEK_SHORT equ  5
@@ -103,13 +103,37 @@ kh_eq:  ld      a,(key_new+1)
         jr      z,kh_lb
         ld      a,5
         call    ctl_tempo
-kh_lb:  ld      a,(key_new+1)
-        bit     5,a
-        jr      z,kh_rb
+kh_lb:  jp      kh_brackets             ; [ ] 키 = 키 -1 / +1 반음 (기종 키보드에 따라 자리가 다르다)
+
+; [ ] 키.  국제: [ = 행1 비트5, ] = 행1 비트6.   일본: [ = 행1 비트6, ] = 행2 비트1
+kh_brackets:
+        ld      a,(key_jp)
+        or      a
+        jr      nz,kb_jp
+        ld      a,(key_new+1)
+        ld      b,a
+        and     20h
+        ld      d,a                     ; D <> 0 : [ 가 눌림
+        ld      a,b
+        and     40h
+        ld      e,a                     ; E <> 0 : ] 가 눌림
+        jr      kb_act
+kb_jp:  ld      a,(key_new+1)
+        and     40h
+        ld      d,a
+        ld      a,(key_new+2)
+        and     02h
+        ld      e,a
+kb_act: ld      a,d
+        or      a
+        jr      z,kb_right
+        push    de
         ld      a,-1
         call    ctl_transpose
-kh_rb:  ld      a,(key_new+1)
-        bit     6,a
+        pop     de
+kb_right:
+        ld      a,e
+        or      a
         ret     z
         ld      a,1
         jp      ctl_transpose

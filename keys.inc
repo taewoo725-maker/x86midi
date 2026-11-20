@@ -46,8 +46,30 @@ KR_A     equ 2          ; bit6
 KR_B     equ 2          ; bit7
 KR_MINUS equ 1          ; bit2
 KR_PLUS  equ 1          ; bit3  ( = 키 )
-KR_LBR   equ 1          ; bit5  ( [ )
+KR_LBR   equ 1          ; bit5  ( [ )   * 국제 배열.  일본 배열은 아래 KJ_ 자리
 KR_RBR   equ 1          ; bit6  ( ] )
+
+; 일본식 MSX 는 [ ] 키의 자리가 국제 배열과 다르다 (@ 가 비트5, [ 가 비트6, ] 는 행 2 비트1)
+KJ_LBR_ROW equ 1        ; [  = 행 1 비트6
+KJ_RBR_ROW equ 2        ; ]  = 행 2 비트1
+
+RDSLT        equ 000Ch
+KEYBOARD_ID  equ 002Ch  ; 본체 롬의 이 바이트 아래 4비트 = 키보드 종류 (0 = 일본식, 1 = 국제 ...)
+
+key_jp:   defb 0        ; 1 = 일본식 키보드 기종
+
+; 본체 롬에서 기종의 키보드 종류를 읽어 key_jp 를 정한다 (프로그램 시작 때 한 번)
+key_layout_detect:
+        ld      a,(EXPTBL)              ; 본체 롬이 있는 슬롯
+        ld      hl,KEYBOARD_ID
+        call    RDSLT
+        ei                              ; RDSLT 는 인터럽트를 막은 채 돌아온다
+        and     0Fh
+        ld      a,1
+        jr      z,kld_set               ; 0 = 일본식
+        xor     a
+kld_set:ld      (key_jp),a
+        ret
 
 key_scan:
         ld      hl,key_now

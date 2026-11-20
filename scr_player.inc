@@ -59,7 +59,7 @@ text_at:
 ; ---------------------------------------------------------------
 draw_titlebar:
         BOX     0,0,512,10,C_BLU
-        TXT     4,1,0,C_WHT,C_BLU,0,"X86MIDI  V1.4.26T 261108"
+        TXT     4,1,0,C_WHT,C_BLU,0,"X86MIDI  V1.4.27T 261120"
         TXT     396,1,0,C_WHT,C_BLU,0,"OUT"
         LINEBOX 412,1,8,8,C_WHT
         BOX     414,3,4,4,C_YEL
