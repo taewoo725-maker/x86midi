@@ -33,6 +33,9 @@ C_TAN   equ     15
 ;  기다리는 동안 인터럽트를 계속 막지 않는다: 상태 레지스터를 읽는 짧은 순간(R#15 = 2)만 막고,
 ;  읽을 때마다 풀어 준다.  큰 사각형은 몇 ms 걸리는데, 그동안 막아 두면 1ms 타이머를 놓친다.
 vwait:
+        IF TESTMODE
+        call    vw_t0           ; [테스트모드] VDP 를 기다린 시간 (V1.4.46T)
+        ENDIF
 vw1:    di
         ld      a,2
         out     (VDP_C),a
@@ -45,7 +48,11 @@ vw1:    di
         ld      a,8Fh
         out     (VDP_C),a
         ei
+        IF TESTMODE
+        jp      nc,vw_t1
+        ELSE
         ret     nc
+        ENDIF
         jr      vw1
 
 ; 화면 주파수 알아내기: VDP 레지스터 9 의 PAL 비트 (1 = 50Hz, 0 = 60Hz) -> fps

@@ -92,6 +92,16 @@ ks_row: ld      a,d
         inc     hl
         inc     c
         djnz    ks_row
+        ld      hl,key_latch    ; 프레임 인터럽트가 그 사이에 본 키도 눌린 것으로 친다 (V1.4.42T)
+        ld      de,key_now      ;  메인 한 바퀴가 길어도 잠깐 누른 키(ESC 등)를 놓치지 않는다
+        ld      b,KEY_ROWS
+ks_lt:  ld      a,(de)
+        or      (hl)
+        ld      (de),a
+        ld      (hl),0
+        inc     hl
+        inc     de
+        djnz    ks_lt
         ei
         ld      hl,key_now      ; 새로 눌린 키 = 지금 & ~이전
         ld      de,key_prev

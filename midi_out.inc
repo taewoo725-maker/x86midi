@@ -61,7 +61,8 @@ mw_l:   dec     a
 MQ_HI       equ MQ/256
 MQ_BURST    equ 52              ; 프레임 방식: 인터럽트 한 번에 내보내는 최대 바이트 (31250bps 는 1프레임(60Hz)에 약 52바이트, TxRDY 를 기다리며 보낸다)
 MQ_BURST_TICK equ 3             ; 1ms 틱 방식: 31250bps 는 1ms 에 약 3바이트
-MQ_HIGH     equ 160             ; 큐에 이만큼 이상 쌓였으면 이번 프레임 엔진은 쉰다 (곡 시간도 같이 멈춘다)
+MQ_EXTRA    equ 24              ; 정해진 수를 보낸 뒤 TxRDY 가 서 있으면 더 보낼 수 있는 최대 (V1.4.40T)
+MQ_HIGH     equ 160            ; 큐에 이만큼 이상 쌓였으면 이번 프레임 엔진은 쉰다 (곡 시간도 같이 멈춘다)
 pump_burst: defb MQ_BURST       ; midi_pump 가 한 번에 내보내는 최대 바이트 (1ms 틱 방식이면 MQ_BURST_TICK)
 mq_head:    defb 0
 mq_tail:    defb 0
@@ -146,16 +147,30 @@ midi_pump:
         jr      c,mpu_s
         ld      (hl),a
 mpu_s:  ld      a,(pump_burst)
-        ld      b,a
+        ld      b,a             ; B = TxRDY 를 기다려서라도 보낼 수 (예전과 같다)
+        add     a,MQ_EXTRA
+        ld      c,a             ; C = 이번에 보낼 수 있는 최대 (V1.4.40T)
 mpu_l:  ld      a,(mq_tail)
         ld      hl,mq_head
         cp      (hl)
         ret     z
-        push    bc
+        dec     c
+        ret     z
+        ld      a,b
+        or      a
+        jr      z,mpu_fast
+        dec     b
+mpu_go: push    bc
         call    midi_out_one
         pop     bc
-        djnz    mpu_l
-        ret
+        jr      mpu_l
+; 정해진 수를 보낸 뒤: 포트가 바로 받을 수 있을 때만 더 보낸다 (기다리지 않는다).  (V1.4.40T)
+;  실기는 선 속도 때문에 곧 멈추고, 받는 쪽이 빠른 곳(에뮬레이터 등)에서는 큐가 밀리지 않고 바로 비워진다
+mpu_fast:
+        in      a,(MIDI_STAT)
+        and     01h             ; TxRDY
+        ret     z
+        jr      mpu_go
 
 ; 메인에서 끝낼 때(인터럽트 훅을 푼 뒤): 큐를 다 비운다
 midi_flush:

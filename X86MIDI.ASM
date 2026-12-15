@@ -7,8 +7,8 @@
 ; ============================================================
         org     0100h
 
-; [테스트모드] 1 = 시험 흔적을 넣는다 (사용자모드로 바꿀 때 0 으로 하거나 IF TESTMODE 묶음을 지운다)
-TESTMODE equ    1
+; [테스트모드] 1 = 시험 흔적을 넣는다 / 0 = 사용자모드 (IF TESTMODE 묶음이 빠진다)
+TESTMODE equ    0
 
 BDOS    equ     0005h
 JIFFY   equ     0FC9Eh
@@ -19,7 +19,13 @@ INIPLT  equ     0141h           ; 서브롬 안의 주소 (본체 롬이 아님)
 EXBRSA  equ     0FAF8h          ; 서브롬 슬롯 번호
 
 start:  ld      (sp0),sp
+        call    tpa_guard       ; 메모리가 모자라면 아무것도 건드리기 전에 알리고 DOS 로 돌아간다 (Nextor3 다운 대응)
+        call    bss_clear       ; 프로그램 뒤 작업 영역을 0 으로 (V1.4.34T)
+        call    smem_init       ; 매퍼 RAM 루틴 주소 얻기: 곡을 통째로 메모리에 올릴 준비 (V1.4.36T)
         call    cmd_parse
+        IF TESTMODE
+        call    runlog_init     ; [테스트모드] 시작한 폴더의 X86MIDI.LOG 에 머리 줄 (V1.4.39T)
+        ENDIF
         call    abort_register  ; 강제로 끝날 때 훅을 풀도록 DOS 에 알려 둔다
         call    key_layout_detect       ; 일본식 / 국제 키보드 구분 ([ ] 키 자리가 다르다)
         call    marks_clear
@@ -35,26 +41,53 @@ main_loop:
         call    wait_frame
         ld      a,b             ; B = 지난 프레임 수 (1..MAX_CATCHUP)
         ld      (frames_due),a
+        IF TESTMODE
+        call    sec_main        ; [테스트모드] 1초 표: 메인 한 바퀴에 지난 프레임 수의 최대 (V1.4.41T)
+        call    mt_mark         ; [테스트모드] 메인 단계별 시간 (V1.4.45T)
+        ENDIF
 ml_step:call    levels_decay    ; 엔진은 인터럽트에서 돈다: 여기서는 막대 줄이기만 프레임 수만큼
         ld      hl,frames_due
         dec     (hl)
         jr      nz,ml_step
+        IF TESTMODE
+        ld      hl,s_md
+        call    mt_lap
+        ENDIF
         ld      a,(song_ended)
         or      a
         call    nz,song_finished
         call    song_start_if_pending   ; 화면이 나온 다음 프레임: 기다리던 곡 시작
         call    ab_check
-        call    prefetch_pass   ; 트랙 창이 모자라기 전에 디스크에서 채워 둔다 (인터럽트 엔진은 디스크를 못 읽는다)
+        call    prefetch_pass   ; 트랙 창이 모자라기 전에 채워 둔다 (곡이 메모리에 있으면 메모리에서, 아니면 디스크에서)
+        IF TESTMODE
+        ld      hl,s_mp
+        call    mt_lap
+        ENDIF
         call    key_scan
         call    global_keys
+        IF TESTMODE
+        ld      hl,s_mk
+        call    mt_lap
+        ENDIF
+        IF TESTMODE
+        call    mt_smark        ; [테스트모드] 화면 갱신 전체 (안쪽 단계는 player_ui.inc 에서) (V1.4.46T)
+        ENDIF
         call    screen_frame
+        IF TESTMODE
+        call    mt_stotal
+        ENDIF
         ld      a,(quit_flag)
         or      a
         jr      z,main_loop
         call    isr_remove      ; 훅을 먼저 풀고
         call    play_stop
         call    midi_flush      ; 큐에 남은 바이트(올 노트 오프 포함)를 다 내보낸다
+        IF TESTMODE
+        call    runlog_bye      ; [테스트모드] ESC 로 끝내는 길에 들어왔다는 표시 (V1.4.43T)
+        call    runlog_song     ; [테스트모드] 마지막 곡의 진단 숫자를 X86MIDI.LOG 에 (V1.4.39T)
+        ENDIF
         call    song_file_close
+        call    smem_free       ; 곡을 올려 둔 매퍼 조각을 돌려준다 (V1.4.36T)
         call    info_file_save_if_dirty ; 연주를 멈춘 뒤: 새 파일 정보를 X86MIDI.DIR 에 저장
         ld      sp,(sp0)
         call    keys_release_and_flush  ; 눌린 키를 다 뗄 때까지 기다린 뒤 BIOS 키 버퍼를 비운다
@@ -80,6 +113,8 @@ sf_o:   cp      SCR_FILES
         jp      roll_update
 
 sp0:    defw    0
+sv_seen:   defw 0               ; 지난 바퀴에 본 starve_count
+sv_skip:   defb 0               ; 연속으로 그리기를 건너뛴 바퀴 수
 quit_flag: defb 0
 frames_due: defb 0
 last_frames: defw 0
@@ -156,6 +191,7 @@ scr_restore:
         jp      CALSLT
 
         include "ui_macros.inc"
+        include "songmem.inc"   ; 4000h 아래에 있어야 한다 (매퍼 조각을 4000h~7FFFh 에 끼운다)
         include "vdp7.inc"
         include "text7.inc"
         include "bmp7.inc"
@@ -188,5 +224,9 @@ HI_BASE equ     8000h
         include "engine.inc"
         include "player_state.inc"
         include "lyrics_store.inc"
+        include "uifast.inc"     ; 화면 갱신 줄이기 (V1.4.48T)
+        IF TESTMODE
+        include "runlog.inc"    ; [테스트모드] 진단 로그 X86MIDI.LOG (V1.4.39T)
+        ENDIF
 hi_end:
         include "bss.inc"

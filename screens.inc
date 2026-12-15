@@ -134,6 +134,9 @@ song_open:
         ld      hl,0
         ld      (progress_hook),hl
         call    ui_invalidate           ; LOADING / 진행 칸을 다음 갱신 때 원래대로 다시 그린다
+        IF TESTMODE
+        call    smem_show               ; [테스트모드] 제목 줄에 MEM / DISK 표시 (V1.4.36T)
+        ENDIF
         pop     af
         ret
 
@@ -168,13 +171,21 @@ song_open_inner:
         ld      (tg_ab),a
         ld      (has_lyrics),a
         call    lyrics_clear
+        IF TESTMODE
+        call    runlog_song     ; [테스트모드] 앞 곡의 진단 숫자를 X86MIDI.LOG 에 (MEM/DISK 를 지우기 전에) (V1.4.39T)
+        ENDIF
+        call    smem_free       ; 앞 곡이 쓰던 매퍼 조각을 돌려준다 (V1.4.36T)
         call    song_file_open
         ret     c
+        call    smem_load       ; 곡 파일을 통째로 매퍼 RAM 에 (안 되면 예전처럼 디스크에서 읽는다) (V1.4.36T)
         call    smf_parse
         ret     c
         call    smf_prescan
         ld      a,1
         ld      (song_loaded),a
+        IF TESTMODE
+        call    runlog_name     ; [테스트모드] 로그에 쓸 곡 이름 (V1.4.39T)
+        ENDIF
         ld      hl,total_frames
         call    frames_to_sec
         ld      (tot_sec),hl

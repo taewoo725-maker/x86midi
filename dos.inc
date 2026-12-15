@@ -33,6 +33,62 @@ check_track_memory:
         sbc     hl,de
         ret                     ; Carry = (0006h)-100h < MEM_END
 
+
+; ---- 시작 시 메모리 확인 (V1.4.30T) --------------------------------------------------
+; 이 프로그램은 시작하자마자 MEM_END 까지 고정 주소를 쓴다.  DOS 가 그 아래까지 차지하면 DOS 를 덮어써서 다운되므로
+; 아무것도 쓰기 전에 확인한다.  충분하면 아무 출력 없이 돌아간다 (Nextor2 / MSX-DOS2 동작 그대로).
+tpa_guard:
+        call    check_track_memory
+        ret     nc
+        ld      de,tg_msg1
+        ld      c,09h                   ; _STROUT
+        call    BDOS
+        ld      a,(0007h)               ; (0006h) 를 16진수 4자리로 보인다
+        call    tg_hex8
+        ld      a,(0006h)
+        call    tg_hex8
+        ld      de,tg_msg2
+        ld      c,09h
+        call    BDOS
+        ld      sp,(sp0)
+        jp      0                       ; DOS 로 정상 복귀 (아직 훅·화면·메모리 아무것도 건드리지 않았다)
+tg_hex8:push    af
+        rrca
+        rrca
+        rrca
+        rrca
+        call    tg_nib
+        pop     af
+tg_nib: and     0Fh
+        add     a,'0'
+        cp      '9'+1
+        jr      c,tg_put
+        add     a,7
+tg_put: ld      e,a
+        ld      c,02h                   ; _CONOUT
+        jp      BDOS
+tg_msg1:defb    13,10,"X86MIDI: NOT ENOUGH MEMORY. TPA TOP (0006h)=$"
+tg_msg2:defb    "h  NEED >= CA00h",13,10,"$"
+
+
+; ---- 작업 영역 비우기 (V1.4.34T) ---------------------------------------------------------
+; bss.inc 의 영역(TRKS, 트랙 창, 목록 ...)은 파일에 들어 있지 않아서 DOS 가 실행 전에 채워 둔 값이 그대로 남아 있다.
+; 코드는 이 영역이 0 으로 시작한다고 가정한다(예: 트랙 칸이 비어 있으면 선읽기가 아무것도 안 한다).
+; Nextor2 / MSX-DOS2 는 우연히 0 이었지만 Nextor3 는 쓰레기가 남아 있어 곡이 없어도 멈췄다.
+; tpa_guard 로 메모리가 충분한 것을 확인한 뒤에 부른다 (MEM_END 까지 쓴다).
+bss_clear:
+        ld      hl,low_end              ; 낮은 영역: 글자 줄, 목록, 파일 정보 기억 ...
+        ld      de,low_end+1
+        ld      bc,INFO_ALL_END-low_end-1
+        ld      (hl),0
+        ldir
+        ld      hl,hi_end               ; 높은 영역: 트랙 칸, 박자표, 트랙 창, MIDI 출력 큐
+        ld      de,hi_end+1
+        ld      bc,MEM_END-hi_end-1
+        ld      (hl),0
+        ldir
+        ret
+
 ; 명령줄을 훑어서 파일 이름과 스위치를 읽는다
 cmd_parse:
         xor     a

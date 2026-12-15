@@ -143,6 +143,7 @@ draw_channel_row:
         ret     z
         call    row_level
         call    row_numbers
+        call    nums_remember   ; 그린 숫자를 기억 (uifast.inc, V1.4.49T)
         jp      row_ms
 
 ; NZ = 이 줄을 마지막에 그린 모양과 다르다 (새 모양을 기억해 둔다)
@@ -435,3 +436,295 @@ mb_f:   ld      a,b
         pop     hl
         ld      bc,5*256+5
         jp      bmp
+
+; (아래는 V1.4.49T: 높은 영역이 모자라 여기 낮은 영역에 둔다.  메인에서만 부른다)
+; ---- 줄의 숫자 칸(볼륨 / 팬 / 음색 번호): 그려 둔 값과 다른 칸만 다시 그린다 (V1.4.49T) ----
+;  nr_vol / nr_pan / nr_prg = 채널마다 화면에 그려 둔 값.  줄 전체를 그릴 때(draw_channel_row) nums_remember 로 맞춘다.
+nr_vol: defs    16,0FFh
+nr_pan: defs    16,0FFh
+nr_prg: defs    16,0FFh
+
+nums_remember:
+        call    channel_volume
+        ld      hl,nr_vol
+        call    nr_put
+        call    channel_pan
+        ld      hl,nr_pan
+        call    nr_put
+        call    channel_program
+        ld      hl,nr_prg
+nr_put: push    af              ; (HL + loop_ch) = A
+        ld      a,(loop_ch)
+        ld      e,a
+        ld      d,0
+        add     hl,de
+        pop     af
+        ld      (hl),a
+        ret
+nr_cmp: push    af              ; Z = (HL + loop_ch) 와 A 가 같다.  다르면 새 값을 적고 NZ
+        ld      a,(loop_ch)
+        ld      e,a
+        ld      d,0
+        add     hl,de
+        pop     af
+        cp      (hl)
+        ret     z
+        ld      (hl),a
+        ret
+
+draw_channel_nums:
+        call    row_setup
+        ld      a,(row_used)
+        or      a
+        ret     z               ; 안 쓰는 채널은 숫자 칸이 없다
+        ld      a,(row_sel)     ; 글자색 (row_numbers 와 같게)
+        or      a
+        ld      b,C_BG
+        jr      nz,dn_c
+        call    channel_muted
+        ld      b,C_TX
+        jr      z,dn_c
+        ld      b,C_LN
+dn_c:   ld      a,b
+        ld      (num_fg),a
+        call    channel_volume
+        ld      hl,nr_vol
+        call    nr_cmp
+        call    nz,dn_vol
+        call    channel_pan
+        ld      hl,nr_pan
+        call    nr_cmp
+        call    nz,dn_pan
+        call    channel_program
+        ld      hl,nr_prg
+        call    nr_cmp
+        ret     z
+        call    channel_program ; 음색 번호 칸 (row_numbers 끝부분과 같다)
+        ld      de,numbuf
+        call    dec3
+        ld      a,(row_sel)
+        or      a
+        ld      b,C_LN
+        jr      z,dn_p
+        ld      b,C_BG
+dn_p:   ld      a,(row_bg)
+        ld      c,a
+        ld      hl,(row_x)
+        ld      de,180
+        add     hl,de
+        ld      de,22
+        ld      a,(row_y)
+        call    text_at
+        ld      a,1
+        ld      (t_al),a
+        ld      hl,numbuf
+        jp      txtp
+dn_vol: call    channel_volume
+        call    dec_trim
+        push    hl
+        ld      hl,(row_x)
+        ld      de,134
+        add     hl,de
+        ld      de,20
+        call    num_cell
+        pop     hl
+        jp      txtp
+dn_pan: call    channel_pan
+        call    pan_text
+        push    hl
+        ld      hl,(row_x)
+        ld      de,156
+        add     hl,de
+        ld      de,22
+        call    num_cell
+        pop     hl
+        jp      txtp
+
+; (아래는 V1.4.51T: 높은 영역을 줄여 테스트판 메모리 끝을 D000h 로 (스택 자리).  메인에서만 부른다)
+; ---- 상태 줄 (선택 채널 세부): 칸마다 그려 둔 값과 다를 때만 그린다 (V1.4.49T) ----
+;  예전: "CHnn" + 이름 + 긴 한 줄(398 화소) 을 늘 통째로 그렸다 (~65ms).
+;  지금: CH / 이름 / BANK / PRG / REV / CHO / BEND / MOD / EXP 9칸으로 나눠, 값이 바뀐 칸만.
+SC_Y    equ     190
+sc_ch:  defb    0FFh            ; 그려 둔 채널 (FFh = 아무것도 안 그림)
+sc_use: defb    0FFh            ; 그려 둔 "쓰는 채널" 여부 (이름이 달라진다)
+sc_v:   defs    7,0FFh          ; BANK PRG REV CHO BEND MOD EXP 그려 둔 값
+sc_nm:  defb    0               ; 1 = 이름 칸도 다시
+
+; 처음부터 다 그리기 (화면을 새로 그릴 때 player_ui.inc 의 ui_status 가 여기로)
+ui_status_full:
+        ld      hl,sc_ch
+        ld      b,9
+usf_l:  ld      (hl),0FFh
+        inc     hl
+        djnz    usf_l
+ui_status_fast:
+        xor     a
+        ld      (st_dirty),a
+        ld      (sc_nm),a
+        ld      a,(ch_sel)
+        ld      (loop_ch),a
+        ld      hl,sc_ch        ; CH 칸
+        cp      (hl)
+        jr      z,usf_u
+        ld      (hl),a
+        call    sc_name_too
+        call    sb_reset
+        ld      a,'C'
+        call    sb_chr
+        ld      a,'H'
+        call    sb_chr
+        ld      a,(ch_sel)
+        inc     a
+        call    sb_pad2
+        ld      de,4
+        ld      b,24
+        ld      a,C_YEL
+        call    sc_cell
+usf_u:  call    channel_used    ; 쓰는 채널인지 (이름이 달라진다)
+        ld      hl,sc_use
+        cp      (hl)
+        jr      z,usf_b
+        ld      (hl),a
+        call    sc_name_too
+usf_b:  ld      hl,ch_bank      ; BANK
+        call    ch_pick
+        ld      hl,sc_v+0
+        cp      (hl)
+        jr      z,usf_p
+        ld      (hl),a
+        call    sc_name_too
+        push    af
+        call    sb_reset
+        ld      hl,sct_bank
+        call    sb_str
+        pop     af
+        call    sb_pad3
+        ld      de,110
+        ld      b,56
+        call    sc_cell_ln
+usf_p:  call    channel_program ; PRG
+        ld      hl,sc_v+1
+        cp      (hl)
+        jr      z,usf_r
+        ld      (hl),a
+        call    sc_name_too
+        push    af
+        call    sb_reset
+        ld      hl,sct_prg
+        call    sb_str
+        pop     af
+        call    sb_pad3
+        ld      de,166
+        ld      b,48
+        call    sc_cell_ln
+usf_r:  ld      hl,ch_rev       ; REV
+        ld      de,sc_v+2
+        ld      bc,sct_rev
+        ld      ix,214
+        call    sc_num
+        ld      hl,ch_cho       ; CHO
+        ld      de,sc_v+3
+        ld      bc,sct_cho
+        ld      ix,260
+        call    sc_num
+        ld      hl,ch_bend      ; BEND (부호 있게)
+        call    ch_pick
+        ld      hl,sc_v+4
+        cp      (hl)
+        jr      z,usf_m
+        ld      (hl),a
+        push    af
+        call    sb_reset
+        ld      hl,sct_bend
+        call    sb_str
+        pop     af
+        sub     64
+        call    sb_signed
+        ld      de,306
+        ld      b,58
+        call    sc_cell_ln
+usf_m:  ld      hl,ch_mod       ; MOD
+        ld      de,sc_v+5
+        ld      bc,sct_mod
+        ld      ix,364
+        call    sc_num
+        ld      hl,ch_exp       ; EXP (줄 끝 508 까지)
+        call    ch_pick
+        ld      hl,sc_v+6
+        cp      (hl)
+        jr      z,usf_n
+        ld      (hl),a
+        push    af
+        call    sb_reset
+        ld      hl,sct_exp
+        call    sb_str
+        pop     af
+        call    sb_dec
+        ld      de,410
+        ld      b,98
+        call    sc_cell_ln
+usf_n:  ld      a,(sc_nm)       ; 이름 칸
+        or      a
+        ret     z
+        call    channel_name    ; HL = 이름
+        ld      de,30
+        ld      (t_x),de
+        ld      de,78
+        ld      a,C_TX
+        jr      sc_draw
+
+sc_name_too:
+        push    af
+        ld      a,1
+        ld      (sc_nm),a
+        pop     af
+        ret
+
+; HL = 값 표, DE = 기억 칸, BC = 이름표, IX = x.  너비 46, 보통 숫자
+sc_num: push    de
+        push    bc
+        call    ch_pick         ; A = 값
+        pop     bc
+        pop     de
+        ex      de,hl
+        cp      (hl)
+        ret     z
+        ld      (hl),a
+        push    af
+        push    ix
+        call    sb_reset
+        ld      h,b
+        ld      l,c
+        call    sb_str
+        pop     ix
+        pop     af
+        call    sb_dec
+        push    ix
+        pop     de
+        ld      b,46
+; 이 아래 셋: strbuf 의 글자를 x = DE, 너비 B 칸에 그린다
+sc_cell_ln:
+        ld      a,C_LN
+sc_cell:push    af
+        call    sb_done         ; HL = strbuf
+        ld      (t_x),de
+        ld      e,b
+        ld      d,0
+        pop     af
+sc_draw:ld      (t_w),de        ; HL = 글자, (t_x) 는 이미, DE = 너비, A = 글자색
+        ld      (t_fg),a
+        ld      a,SC_Y
+        ld      (t_y),a
+        ld      a,C_PN
+        ld      (t_bg),a
+        xor     a
+        ld      (t_al),a
+        jp      txtv            ; A = 0 (보통 크기)
+sct_bank: defb  "BANK ",0
+sct_prg:  defb  "PRG ",0
+sct_rev:  defb  "REV ",0
+sct_cho:  defb  "CHO ",0
+sct_bend: defb  "BEND ",0
+sct_mod:  defb  "MOD ",0
+sct_exp:  defb  "EXP ",0
+

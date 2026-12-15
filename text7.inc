@@ -101,6 +101,7 @@ txtp:   call    tx_index        ; 번호 목록 + 너비 합
         ld      (t_r),a
 tp_row: call    tx_buildrow
         call    tx_putrow
+        call    prefetch_hook   ; 글자 줄 사이마다: 긴 글자 그리기가 곡 자료 선읽기를 막지 않게
         ld      hl,t_r
         inc     (hl)
         ld      a,(t_rows)

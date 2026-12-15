@@ -83,6 +83,8 @@ ch_exp:   defs  16
 ch_rev:   defs  16
 ch_cho:   defs  16
 ch_bend:  defs  16              ; 피치벤드 위쪽 7비트 (64 = 가운데)
+cc_known: defs  16              ; [V1.4.56T] 비트: 1 볼륨 2 팬 4 모듈 8 표현 10h 리버브 20h 코러스 = 그 값을 장치에 보냈다 (같은 값을 다시 안 보내려고)
+cc_mask:  defb  0               ; 지금 사건의 컨트롤러 비트 (0 = 줄이지 않는 컨트롤러)
 ch_flags: defs  16              ; bit0 = 쓰는 채널, bit1 = 프로그램 확인됨
 ch_mute:  defs  16
 ch_solo:  defs  16
@@ -195,6 +197,11 @@ lh_d:   ld      a,c
 ; ---------------------------------------------------------------
 ; 곡이 바뀌거나 처음부터 연주할 때 채널 상태 초기화
 channels_reset:
+        ld      hl,cc_known     ; 장치에 보낸 값을 모른다고 되돌린다 (V1.4.56T)
+        ld      de,cc_known+1
+        ld      bc,16-1
+        ld      (hl),0
+        ldir
         ld      hl,ch_level
         ld      de,ch_level+1
         ld      bc,16*3-1

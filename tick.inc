@@ -313,6 +313,9 @@ ke_mine:out     (TIMER_ACK),a   ; 깃발을 지운다
         push    bc
         push    de
         push    hl
+        IF TESTMODE
+        call    kt_start        ; [테스트모드] 이 인터럽트에 걸린 시간을 잰다 (V1.4.41T)
+        ENDIF
         ld      hl,(tick_irqs)
         inc     hl
         ld      (tick_irqs),hl
@@ -322,11 +325,18 @@ ke_mine:out     (TIMER_ACK),a   ; 깃발을 지운다
         or      a
         jr      nz,ke_heavy
         call    midi_pump       ; 쌓인 바이트를 조금씩 내보낸다 (MQ_BURST_TICK)
+        IF TESTMODE
+        call    kt_end          ; [테스트모드] (V1.4.41T)
+        ENDIF
         pop     hl
         pop     de
         pop     bc
         pop     af
+        IF TESTMODE
+        jp      keyi_chain_t    ; [테스트모드] 다른 프로그램 훅 체인 시간도 잰다 (V1.4.44T)
+        ELSE
         jp      keyi_old
+        ENDIF
 ke_heavy:                       ; 사건이 올 때가 되었다: 모든 레지스터를 저장하고 엔진을 돌린다
         pop     hl
         pop     de
@@ -336,15 +346,65 @@ ke_heavy:                       ; 사건이 올 때가 되었다: 모든 레지�
         ld      a,1
         ld      (isr_mode),a
         call    tick_run_engine
+        call    tick_poll       ; 엔진이 끝난 때도 한 번 (V1.4.47)
+        IF TESTMODE
+        call    kt_eng          ; [테스트모드] 엔진 시간 (V1.4.46T)
+        ENDIF
         xor     a
         ld      (isr_mode),a
         call    midi_pump
+        IF TESTMODE
+        call    kt_end          ; [테스트모드] (V1.4.41T)
+        ENDIF
         ISR_RESTORE
+        IF TESTMODE
+        jp      keyi_chain_t    ; [테스트모드] (V1.4.44T)
+        ELSE
         jp      keyi_old
+        ENDIF
 
 ; 인터럽트 한 번(약 1ms)이 흘렀다: 쌓은 시간으로 틱을 센다.  A = 1 이면 트랙을 진행시킬 때가 되었다
 ;  트랙마다 "다음 사건까지 남은 틱"이 있으니 그 중 가장 작은 값(min_wait)보다 적게 쌓였으면 트랙을 건드릴 필요가 없다.
 ;  (쌓인 틱을 한꺼번에 주어도 결과는 같다.  이 덕분에 대부분의 1ms 는 아주 짧게 끝난다)
+; ---- 엔진이 도는 도중 1ms 타이머 깃발 보기 (V1.4.47) ----
+;  무거운 1ms 인터럽트에서 엔진이 ~1ms 가까이 걸리면, 그 사이 다음 타이머가 와서 깃발이 선 채로 기다리고,
+;  그것을 받기 전에 또 하나가 오면 하나를 잃는다 (LOST: 로그 1초에 3~8 ms, 에뮬 "missed" 와 같음).
+;  그래서 엔진이 트랙 하나 / 사건 하나를 끝낼 때마다 깃발을 보고, 서 있으면 그 자리에서 지우고 1ms 를 센다.
+;  (센 시간은 ms_acc 에 더해 두면 다음 1ms 인터럽트의 tick_core 가 틱으로 바꾼다.)
+;  인터럽트가 꺼진 엔진 안에서만 부른다.  AF 만 바꾼다.  프레임 방식(타이머 꺼짐)에서는 깃발이 서지 않는다.
+tick_poll:
+        in      a,(MIDI_STAT)
+        rla
+        ret     nc              ; 상태 비트7 = 타이머 깃발
+        ld      a,(tick_on)
+        or      a
+        ret     z
+        out     (TIMER_ACK),a
+        push    hl
+        push    de
+        ld      hl,(ms_acc)
+        ld      de,(ms_add)
+        add     hl,de
+        ld      (ms_acc),hl
+        ld      hl,(ms_acc+2)
+        ld      de,(ms_add+2)
+        adc     hl,de
+        ld      (ms_acc+2),hl
+        ld      hl,(tick_irqs)
+        inc     hl
+        ld      (tick_irqs),hl
+        ld      hl,tick_serviced
+        inc     (hl)
+        IF TESTMODE
+        ld      hl,(tick_polled)
+        inc     hl
+        ld      (tick_polled),hl
+        ENDIF
+        pop     de
+        pop     hl
+        ret
+tick_polled: defw 0             ; [진단] 엔진 도중 받아 낸 1ms 수
+
 tick_count:
         call    isr_gate        ; 잠김 / 재생 중 아님 / 곡 끝 / 출력 큐 밀림 이면 쉰다
         jr      z,tc_go
@@ -540,6 +600,9 @@ tick_apply_credit:
 tac_nh: ld      a,(tick_credit)
         or      a
         ret     z
+        IF TESTMODE
+        call    sec_add_lost    ; [테스트모드] 1초 표: 놓쳐서 채운 1ms 수 (V1.4.41T)
+        ENDIF
         ld      b,a
         ld      hl,(tick_lost)
         ld      e,a

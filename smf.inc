@@ -1,7 +1,9 @@
 ; ============================================================
 ; 만든이: KimTaeWoo
 ; 도와준이: Lee.J.H
-;  smf.inc - 표준 MIDI 파일(SMF 0/1) 읽기  (V1.2.0: 파일을 통째로 올리지 않고 트랙별 창으로 읽는다)
+;  smf.inc - 표준 MIDI 파일(SMF 0/1) 읽기  (V1.2.0: 트랙별 창으로 읽는다)
+;  V1.4.36T: 창을 채우는 자료는 song_pread 에서 온다.  곡이 매퍼 RAM 에 통째로 있으면(songmem.inc) 메모리에서,
+;            아니면(큰 곡 / 매퍼 모자람) 예전처럼 디스크(dos_pread)에서.  -> 메모리 방식이면 곡을 연 뒤 디스크를 읽지 않는다
 ;
 ;  [위층: 곡 구조]
 ;   smf_parse   : 파일 머리와 덩어리 머리만 읽어 트랙 표(TRKS)를 만든다.  Carry = 오류 (err_code 참고)
@@ -11,7 +13,7 @@
 ;   trk_start   : 트랙 칸 하나를 처음 상태로 (창을 비우고 파일 위치를 자료 시작으로)
 ;   trk_getb    : 트랙에서 한 바이트 (창이 비면 trk_fill 이 알아서 채운다)
 ;   trk_read_vlq: 가변 길이 수 하나
-;   trk_fill    : 창 채우기 (dos_pread 로 파일에서 읽는다)
+;   trk_fill    : 창 채우기 (song_pread 로 읽는다: 메모리 또는 디스크)
 ;  EVBUF(메타/SysEx 자료 한 건), TBUF(트랙 창 16개) 는 bss.inc
 ; ============================================================
 TRK_SZ  equ     40
@@ -72,7 +74,7 @@ smf_parse:
         ld      hl,sp_pos
         ld      de,smf_head
         ld      bc,14
-        call    dos_pread
+        call    song_pread
         jr      c,sp_open_err
         ld      a,b
         or      a
@@ -149,7 +151,7 @@ sp_one_chunk:
 sc_next:ld      hl,sp_pos
         ld      de,ch_buf
         ld      bc,8
-        call    dos_pread
+        call    song_pread
         jr      c,sc_none
         ld      a,b
         or      a
@@ -294,13 +296,51 @@ trk_pread:
         ld      de,TRK_FPOS
         add     hl,de           ; HL = 파일 위치가 든 곳
         pop     de
-        call    dos_pread
+        call    song_pread
         ret     c
         ld      a,b
         or      c
         ret     nz
         scf
         ret
+
+; 곡 파일 위치 읽기 (V1.4.36T): 곡이 메모리에 통째로 있으면 메모리에서, 아니면 디스크에서.  dos_pread 와 같은 약속
+; (메인 쪽에서만 불린다: 인터럽트 안(isr_mode = 1)의 trk_fill 은 여기까지 오지 않는다)
+song_pread:
+        ld      a,(smem_on)
+        or      a
+        jp      z,dos_pread
+        ld      a,(smem_part)
+        or      a
+        jp      z,smem_pread    ; 곡 전체가 메모리에 있다
+        ; V1.4.53: 앞부분만 메모리에 있다.  읽을 자리 + 길이 가 메모리에 올린 양 안이면 메모리에서, 아니면 디스크에서
+        push    hl
+        push    de
+        push    bc
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)          ; DE = 자리 아랫 16비트
+        inc     hl
+        ld      a,(hl)
+        inc     hl
+        ld      h,(hl)
+        ld      l,a             ; HL = 자리 윗 16비트
+        ex      de,hl           ; HL = 아랫, DE = 윗
+        add     hl,bc           ; 끝 = 자리 + 길이
+        jr      nc,spp_nc
+        inc     de
+spp_nc: push    hl
+        ld      hl,(smem_size)
+        pop     bc              ; BC = 끝 아랫
+        or      a
+        sbc     hl,bc
+        ld      hl,(smem_size+2)
+        sbc     hl,de           ; Carry = 올린 양 < 끝  (메모리 밖에 걸친다)
+        pop     bc
+        pop     de
+        pop     hl              ; (POP 은 플래그를 바꾸지 않는다)
+        jp      c,dos_pread
+        jp      smem_pread
 
 ; 이 트랙은 더 읽을 자료가 없는 것으로 한다 (남은 길이 = 0)
 trk_rem_clear:
@@ -763,8 +803,12 @@ pf_left:    defw 0
 pf_dest:    defw 0
 
 prefetch_pass:
+        ld      a,(smem_on)     ; V1.4.36T: 곡이 메모리에 있으면 복사가 빨라서 한 바퀴에 모든 트랙을 채운다
+        or      a
         ld      a,PF_PER_PASS
-        ld      (pf_budget),a
+        jr      z,pp_bud
+        ld      a,TRK_MAX
+pp_bud: ld      (pf_budget),a
         ld      ix,TRKS
         ld      b,TRK_MAX
 pp_l:   push    bc
@@ -776,6 +820,27 @@ pp_l:   push    bc
         ld      de,TRK_SZ
         add     ix,de
         djnz    pp_l
+        ret
+
+; 오래 걸리는 그리기(글자 줄 사이)에서 부르는 선읽기: 곡이 열려 인터럽트 엔진이 도는 동안만, 모든 레지스터를 보존한다
+;  (그리는 일 한 가지가 프레임 여러 개만큼 걸려도 곡 자료 창이 비어 곡 시간이 멈추는 일이 없게 한다)
+prefetch_hook:
+        ld      a,(isr_on)
+        or      a
+        ret     z
+        push    af
+        push    bc
+        push    de
+        push    hl
+        push    ix
+        push    iy
+        call    prefetch_pass
+        pop     iy
+        pop     ix
+        pop     hl
+        pop     de
+        pop     bc
+        pop     af
         ret
 
 ; IX 트랙의 창이 모자라면 채운다 (IX 보존)

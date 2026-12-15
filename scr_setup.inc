@@ -174,7 +174,36 @@ setup_stats_draw:
         call    sb_str
         call    sb_done
         TXTD    40,178,420,C_TX,C_BG,0
+        IF TESTMODE
+        ; [테스트모드] 끊김 진단 (V1.4.38T): QSKIP = 출력 큐가 밀려 곡 시간을 멈춘 횟수, QMAX = 큐가 가장 많이 찼던 양(160 이상이면 밀림),
+        ;   STARVE = 트랙 자료가 모자라 미룬 횟수, ADV = 1ms 한 번에 가장 많이 진행한 틱
+        call    sb_reset
+        ld      hl,txt_qskip
+        call    sb_str
+        ld      hl,(mq_skip)
+        call    sb_dec16
+        ld      hl,txt_qmax
+        call    sb_str
+        ld      a,(mq_max)
+        call    sb_dec
+        ld      hl,txt_starve
+        call    sb_str
+        ld      hl,(starve_count)
+        call    sb_dec16
+        ld      hl,txt_adv
+        call    sb_str
+        ld      a,(tick_adv_max)
+        call    sb_dec
+        call    sb_done
+        TXTD    40,190,420,C_TX,C_BG,0
         ret
+txt_qskip:  defb "QSKIP ",0
+txt_qmax:   defb "  QMAX ",0
+txt_starve: defb "  STARVE ",0
+txt_adv:    defb "  ADV ",0
+        ELSE
+        ret
+        ENDIF
 
 ; 숫자를 약 0.5초마다 다시 그린다.  "LOST NOW" = 바로 앞 0.5초 동안 놓친 비율 (놓침 / (처리 + 놓침))
 setup_stats_refresh:

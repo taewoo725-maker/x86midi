@@ -811,6 +811,7 @@ ef_tracks:
         xor     a
         ld      (starve_hold),a
 ef_t:   push    bc
+        call    tick_poll       ; 그 사이 온 1ms 타이머를 받아 둔다 (V1.4.47)
         call    track_step
         ld      a,(ix+TRK_ST)
         cp      1
@@ -899,6 +900,7 @@ ts_loop:ld      a,(ix+TRK_DHI)
         cp      EV_END
         ret     z
         call    event_dispatch
+        call    tick_poll       ; 사건 하나마다도 (V1.4.47)
         call    ts_read_delta
         ld      a,(ix+TRK_ST)
         cp      1
@@ -919,6 +921,10 @@ ts_starve:
         ld      hl,(starve_count)
         inc     hl
         ld      (starve_count),hl
+        IF TESTMODE
+        ld      hl,s_s          ; [테스트모드] 1초 표: 트랙 자료 모자람 (V1.4.41T)
+        call    sec_inc
+        ENDIF
         ret
 ts_sv_ptr:   defw 0
 ts_sv_run:   defb 0
@@ -1086,48 +1092,88 @@ ev_note_off:
         jp      key_dark
 note_out: defb  0
 
+; V1.4.56T: 곡에 볼륨 같은 컨트롤러를 틱마다 되풀이 보내는 구간이 있다 (WickedChild 226~233초: 같은 값 CC7 이 초당 약 29000 B).
+;  실기 선 속도(초당 약 3125 B)를 넘어 큐가 막히고 소리가 밀린다.  같은 채널의 같은 컨트롤러가 장치에 이미 보낸 값과
+;  똑같으면 다시 보내지 않는다 (cc_known 의 비트 = 그 값을 장치에 보낸 적이 있다).  곡 시작 / 건너뛰기 때는 모두 지운다
 ev_control:
+        xor     a
+        ld      (cc_mask),a
         ld      a,(cur_ch)
         ld      e,a
         ld      d,0
         ld      a,(ev_d1)
         ld      hl,ch_vol
+        ld      b,01h
         cp      7
         jr      z,ec_set
         ld      hl,ch_pan
+        ld      b,02h
         cp      10
         jr      z,ec_set
         ld      hl,ch_bank
+        ld      b,0             ; 뱅크는 프로그램 바꾸기와 짝이라 줄이지 않는다
         or      a
         jr      z,ec_set
         ld      hl,ch_mod
+        ld      b,04h
         cp      1
         jr      z,ec_set
         ld      hl,ch_exp
+        ld      b,08h
         cp      11
         jr      z,ec_set
         ld      hl,ch_rev
+        ld      b,10h
         cp      91
         jr      z,ec_set
         ld      hl,ch_cho
+        ld      b,20h
         cp      93
         jr      nz,ec_send
 ec_set: add     hl,de
         ld      a,(ev_d2)
+        cp      (hl)
+        jr      nz,ec_st        ; 값이 바뀌었다: 보낸다
+        ld      a,b
+        or      a
+        jr      z,ec_st
+        push    hl
+        ld      hl,cc_known
+        add     hl,de
+        and     (hl)
+        pop     hl
+        ret     nz              ; 같은 값을 이미 보냈다: 다시 보내지 않는다
+ec_st:  ld      a,b
+        ld      (cc_mask),a
+        ld      a,(ev_d2)
         ld      (hl),a
-        ld      a,1
-        ld      (st_dirty),a    ; 상태 줄 다시 그리기
+        call    st_mark_ch      ; 상태 줄 다시 그리기: 선택 채널일 때만 (V1.4.48T)
         ld      a,(ev_d1)
         cp      7
         jr      z,ec_row
         cp      10
         jr      nz,ec_send
-ec_row: ld      hl,ch_dirty     ; 볼륨 / 팬은 표의 줄도 다시 그린다
+ec_row: ld      hl,ch_dirty     ; 볼륨 / 팬은 표 줄의 숫자 칸만 다시 그린다 (2.  이미 1 = 줄 전체면 그대로) (V1.4.48T)
         add     hl,de
-        ld      (hl),1
+        ld      a,(hl)
+        or      a
+        jr      nz,ec_send
+        ld      (hl),2
 ec_send:ld      a,(silent)      ; 건너뛰는 중에는 값만 기억 (끝나면 한 번에 보낸다)
         or      a
-        ret     nz
+        jr      z,ecs_go
+        ld      a,(cc_mask)     ; 장치는 그대로인데 기억만 바뀐다: 다음에는 꼭 보내도록 "보낸 적 있음" 비트를 끈다
+        cpl
+        ld      hl,cc_known
+        add     hl,de
+        and     (hl)
+        ld      (hl),a
+        ret
+ecs_go: ld      a,(cc_mask)     ; 보낸다: 이 값을 장치에 보냈다고 표시
+        ld      hl,cc_known
+        add     hl,de
+        or      (hl)
+        ld      (hl),a
         ld      a,(ev_st)
         ld      b,a
         ld      a,(ev_d1)
@@ -1167,8 +1213,7 @@ ev_bend:ld      a,(cur_ch)
         add     hl,de
         ld      a,(ev_d2)
         ld      (hl),a
-        ld      a,1
-        ld      (st_dirty),a
+        call    st_mark_ch      ; 선택 채널의 벤드일 때만 상태 줄 (V1.4.48T)
         ld      a,(silent)
         or      a
         ret     nz

@@ -91,7 +91,9 @@ roll_update:
         and     1
         ret     nz
         call    hmmm_go
+        call    prefetch_hook                   ; 밀기 뒤: 곡 자료 선읽기 기회
         BOX     510,ROLL_TOP,2,ROLL_H,C_PN      ; 새 열 바탕
+        call    prefetch_hook
         xor     a
         ld      (rl_k),a
 ru_l:   ld      a,(rl_k)
@@ -119,6 +121,7 @@ ru_l:   ld      a,(rl_k)
         ld      (r_w),hl
         ld      (r_h),hl
         call    rect_go
+        call    prefetch_hook                   ; 음 하나 찍은 뒤마다
 ru_n:   ld      hl,rl_k
         inc     (hl)
         ld      a,(hl)

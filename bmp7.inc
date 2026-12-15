@@ -42,6 +42,7 @@ bm_row: call    tx_row_begin
         ld      c,e             ; 나머지 점 (비트7..0)
 bm_last:call    tx_paint_1x
         call    tx_putrow
+        call    prefetch_hook   ; 그림 줄 사이마다 (text7.inc 의 글자 줄과 같은 이유)
         ld      hl,t_r
         inc     (hl)
         ld      a,(bm_rows)

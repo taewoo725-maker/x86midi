@@ -824,9 +824,7 @@ fo_file:ld      a,(mark_count)  ; 표시한 곡이 있으면 ESC 와 같다 (표
         or      a
         jp      nz,files_leave
         ld      a,(dir_sel)     ; 표시한 곡이 없으면 RET 를 친 그 곡 하나를 재생한다
-        call    open_list_entry
-        xor     a
-        jp      screen_switch
+        jp      files_play_entry
 
 files_parent:
         call    info_file_save_if_dirty
@@ -976,9 +974,25 @@ files_leave:
         jr      z,fl_out
         call    mark_first
         jr      c,fl_out
-        call    open_list_entry
+        jp      files_play_entry
 fl_out: xor     a
         jp      screen_switch
+
+; A = 목록 번호 -> 먼저 플레이어 화면으로 가서 LOADING 을 보이고, 그다음 곡을 읽는다 (V1.4.37T)
+;   예전에는 파일 화면에 머문 채 읽어서, 읽는 동안 아무 표시가 없었다.
+files_play_entry:
+        push    af
+        xor     a
+        ld      (files_paused),a        ; 파일 화면이 멈춘 옛 곡을 화면을 바꿀 때 다시 틀지 않는다 (곧 새 곡을 연다)
+        call    screen_switch           ; A = 0 : 플레이어 화면
+        pop     af
+        call    open_list_entry         ; 플레이어 화면이므로 LOADING + 진행 칸이 나온다
+        IF TESTMODE
+        call    ui_first                ; 새 곡 값으로 다시 채운다
+        jp      smem_show               ; [테스트모드] 제목 줄이 다시 그려졌으므로 MEM / DISK 도 다시
+        ELSE
+        jp      ui_first                ; 새 곡 값으로 다시 채운다
+        ENDIF
 
         IF TESTMODE
 ; ---- [테스트모드] 커서 이동 시간 표시: MOVE = 이동 전체, DOS = 파일 열기~닫기 (단위 1/fps 초) ----

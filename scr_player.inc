@@ -59,7 +59,10 @@ text_at:
 ; ---------------------------------------------------------------
 draw_titlebar:
         BOX     0,0,512,10,C_BLU
-        TXT     4,1,0,C_WHT,C_BLU,0,"X86MIDI  V1.4.27T 261120"
+        TXT     4,1,0,C_WHT,C_BLU,0,"X86MIDI  V1.4.57 261215"
+        IF TESTMODE
+        call    smem_show       ; [테스트모드] 곡 자료가 메모리(MEM)인지 디스크(DISK)인지
+        ENDIF
         TXT     396,1,0,C_WHT,C_BLU,0,"OUT"
         LINEBOX 412,1,8,8,C_WHT
         BOX     414,3,4,4,C_YEL

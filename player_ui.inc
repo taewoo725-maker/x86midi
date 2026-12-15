@@ -52,18 +52,14 @@ ui_invalidate:
 ;  프레임마다
 ; ---------------------------------------------------------------
 ui_update:
+        IF TESTMODE
+        jp      ui_update_t     ; [테스트모드] 단계별 시간을 재며 같은 일을 한다 (runlog.inc, V1.4.46T)
+        ENDIF
         call    ui_keys
         call    ui_levels
         call    ui_rows
-        call    ui_status_if
-        call    ui_buttons
-        ld      a,(sl_dirty)
-        or      a
-        call    nz,ui_sliders
-        ld      a,(tempo_dirty)
-        or      a
-        call    nz,ui_info_tempo
-        ld      hl,ui_tick
+        call    ui_st
+ui_rot: ld      hl,ui_tick
         inc     (hl)
         ld      a,(hl)
         and     3               ; 4 프레임에 한 번씩, 프레임마다 하나만: 0 시간 / 1 탐색 막대 / 2 동시 발음 수 / 3 마디·박
@@ -73,6 +69,17 @@ ui_update:
         dec     a
         jp      z,ui_poly
         jp      ui_bar          ; 3: 마디 / 박
+
+; 상태 / 버튼 / 슬라이더 / 템포
+ui_st:  call    ui_status_thr   ; 선택 채널만, 0.2초에 한 번까지 (uifast.inc, V1.4.48T)
+        call    ui_buttons
+        ld      a,(sl_dirty)
+        or      a
+        call    nz,ui_sliders
+        ld      a,(tempo_dirty)
+        or      a
+        ret     z
+        jp      ui_info_tempo
 
 ; 눌림이 바뀐 건반만 다시 그린다
 ui_keys:
@@ -142,45 +149,7 @@ ul_n:   ld      hl,loop_ch
         jr      c,ul_l
         ret
 
-; 바뀐 표 줄을 다시 그린다 (한 프레임에 ROWS_PER_FRAME 줄까지)
-ui_rows:
-        ld      a,ROWS_PER_FRAME
-        ld      (ur_budget),a
-        xor     a
-        ld      (loop_ch),a
-ur_l:   ld      a,(loop_ch)
-        ld      e,a
-        ld      d,0
-        ld      hl,ch_dirty
-        add     hl,de
-        ld      a,(hl)
-        or      a
-        jr      z,ur_n
-        ld      (hl),0
-        ld      hl,ch_level
-        add     hl,de
-        ld      a,(hl)
-        ld      hl,ch_level_drawn
-        add     hl,de
-        ld      (hl),a
-        ld      a,(ch_sel)      ; 선택 채널이 바뀌었으면 상태 줄도
-        ld      b,a
-        ld      a,(loop_ch)
-        cp      b
-        jr      nz,ur_d
-        ld      a,1
-        ld      (st_dirty),a
-ur_d:   call    draw_channel_row
-        ld      hl,ur_budget
-        dec     (hl)
-        ret     z
-ur_n:   ld      hl,loop_ch
-        inc     (hl)
-        ld      a,(hl)
-        cp      16
-        jr      c,ur_l
-        ret
-ur_budget: defb 0
+; (ui_rows 는 uifast.inc 로 옮겼다: 높은 영역, V1.4.48T)
 
 ; ---------------------------------------------------------------
 ;  제목 줄: 파일 이름 (경로 빼고)
@@ -448,6 +417,8 @@ utm_b:  ret                     ; (마디 / 박은 ui_bar 가 다른 프레임�
 ;  곡을 읽는 동안 (훑기 진행 표시): 상태 칸에 LOADING, 진행 칸에 트랙 수만큼 채운다
 ; ---------------------------------------------------------------
 ui_loading_begin:
+        call    base_name               ; 제목 줄에 지금 읽는 곡 이름 (V1.4.37T)
+        TXTD    120,1,272,C_WHT,C_BLU,1
         ld      hl,txt_loading
         TXTD    66,13,60,C_YEL,C_PN,2
         ld      hl,0
@@ -770,68 +741,7 @@ ui_status_if:
         or      a
         ret     z
 ui_status:
-        xor     a
-        ld      (st_dirty),a
-        ld      a,(ch_sel)
-        ld      (loop_ch),a
-        call    sb_reset
-        ld      a,'C'
-        call    sb_chr
-        ld      a,'H'
-        call    sb_chr
-        ld      a,(ch_sel)
-        inc     a
-        call    sb_pad2
-        call    sb_done
-        TXTD    4,190,24,C_YEL,C_PN,0
-        call    channel_name
-        TXTD    30,190,78,C_TX,C_PN,0
-        call    sb_reset
-        ld      hl,txt_bank
-        call    sb_str
-        ld      hl,ch_bank
-        call    ch_pick
-        call    sb_pad3
-        ld      hl,txt_prg
-        call    sb_str
-        call    channel_program
-        call    sb_pad3
-        ld      hl,txt_rev
-        call    sb_str
-        ld      hl,ch_rev
-        call    ch_pick
-        call    sb_dec
-        ld      hl,txt_cho
-        call    sb_str
-        ld      hl,ch_cho
-        call    ch_pick
-        call    sb_dec
-        ld      hl,txt_bend
-        call    sb_str
-        ld      hl,ch_bend
-        call    ch_pick
-        sub     64
-        call    sb_signed
-        ld      hl,txt_mod
-        call    sb_str
-        ld      hl,ch_mod
-        call    ch_pick
-        call    sb_dec
-        ld      hl,txt_exp
-        call    sb_str
-        ld      hl,ch_exp
-        call    ch_pick
-        call    sb_dec
-        call    sb_done
-        TXTD    110,190,398,C_LN,C_PN,0
-        ret
-txt_bank: defb  "BANK ",0
-txt_prg:  defb  "  PRG ",0
-txt_rev:  defb  "  REV ",0
-txt_cho:  defb  "  CHO ",0
-txt_bend: defb  "  BEND ",0
-txt_mod:  defb  "  MOD ",0
-txt_exp:  defb  "  EXP ",0
+        jp      ui_status_full  ; 칸마다 바뀐 것만 그리는 판은 uifast.inc (여기는 처음부터 다 그리기: 기억을 지우고) (V1.4.49T)
 
 ; A = 부호 있는 값 -> "+n" / "-n"
 sb_signed:
