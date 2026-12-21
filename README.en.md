@@ -5,7 +5,7 @@
 A **MIDI (.mid) file player** for MSX-DOS2 / Nextor, written in Z80 assembly.
 It runs on X86MSX (an MSX emulator for PCs) and on MSX2-or-later machines, including the turbo R.
 
-> Status: under development. The current build is user build V1.4.57 (verification on all four real machines is still in progress); it will be finalized after real-hardware verification.
+> Status: under development. The current build is user build V1.4.59 (verification on all four real machines is still in progress); it will be finalized after real-hardware verification.
 
 ## Features
 

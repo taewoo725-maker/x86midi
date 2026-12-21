@@ -113,8 +113,6 @@ sf_o:   cp      SCR_FILES
         jp      roll_update
 
 sp0:    defw    0
-sv_seen:   defw 0               ; 지난 바퀴에 본 starve_count
-sv_skip:   defb 0               ; 연속으로 그리기를 건너뛴 바퀴 수
 quit_flag: defb 0
 frames_due: defb 0
 last_frames: defw 0
